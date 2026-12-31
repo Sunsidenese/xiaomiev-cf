@@ -7,6 +7,8 @@ import {
 import { syncStep } from './sync.js';
 import { signSession, verifySession, sha256Hex } from './crypto.js';
 
+import { amapConfig, proxyAmap } from './amap.js';
+
 const SESSION_COOKIE = 'evv_session';
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -64,7 +66,7 @@ async function handleApi(request, env, url) {
   // 查看当前管理账号
   if (path === '/api/account') return json({ username: await getAdminUser(env) });
 
-  // 地图与展示配置：Key 仅来自 Worker Secret，绝不入库；未配置时前端降级免 Key 瓦片
+  // 地图配置仅向启用官方地图的会话返回 Web Key，安全密钥始终保留在 Worker。
   if (path === '/api/config') {
     const [en, prov, rep] = await Promise.all([
       env.DB.prepare("SELECT value FROM settings WHERE key='map_enabled'").first(),
@@ -75,9 +77,7 @@ async function handleApi(request, env, url) {
       mapEnabled: en ? en.value !== '0' : true,
       mapProvider: prov?.value === 'amap' ? 'amap' : 'tiles',
       replayEnabled: !!rep && rep.value === '1',
-      amapKeyConfigured: !!env.AMAP_KEY,
-      amapKey: env.AMAP_KEY || '',
-      amapSecurityCode: env.AMAP_SECURITY_CODE || '',
+      ...amapConfig(env, prov?.value === 'amap' && en?.value !== '0'),
     });
   }
   if (path === '/api/settings' && request.method === 'POST') {
@@ -575,6 +575,10 @@ async function handleApi(request, env, url) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/_AMapService/')) {
+      if (!(await authed(request, env))) return err('未登录', 401);
+      return proxyAmap(request, env, url);
+    }
     if (url.pathname.startsWith('/api/')) {
       try { return await handleApi(request, env, url); }
       catch (e) { return err(e.message || 'Internal Error', 500); }

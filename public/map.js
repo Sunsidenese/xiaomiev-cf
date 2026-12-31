@@ -1,6 +1,6 @@
 // xiaomiev-cf 地图适配层（独立实现）
 // 默认：Leaflet + 高德公开瓦片（免 Key，无需任何密钥）
-// 可选：高德官方 JS API 2.0（Key 与安全密钥来自 Worker Secret，仅下发已登录会话）
+// 可选：高德官方 JS API 2.0（浏览器仅使用 Web Key，安全密钥由同源 Worker 代理附加）
 // 对外统一接口：createMap(container, cfg) -> { setTracks, setMarkers, fit, destroy, engine }
 
 let leafletPromise = null;
@@ -29,9 +29,10 @@ function bearing(a, b) {
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
+    if (src.startsWith('https://webapi.amap.com/')) s.referrerPolicy = 'origin';
     s.src = src; s.async = true;
     s.onload = () => resolve();
-    s.onerror = () => { s.remove(); reject(new Error('地图脚本加载失败：' + src)); };
+    s.onerror = () => { s.remove(); reject(new Error('地图脚本加载失败')); };
     document.head.appendChild(s);
   });
 }
@@ -164,12 +165,13 @@ function attachReplayPill(container) {
 function ensureAmap(cfg) {
   if (amapPromise) return amapPromise;
   amapPromise = (async () => {
-    if (cfg.amapSecurityCode) window._AMapSecurityConfig = { securityJsCode: cfg.amapSecurityCode };
+    window._AMapSecurityConfig = { serviceHost: location.origin + '/_AMapService' };
     if (!window.AMap) {
       await loadScript(`https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.amapKey)}`);
     }
+    if (typeof window.AMap?.Map !== 'function') throw new Error('高德地图初始化失败');
     return window.AMap;
-  })();
+  })().catch(error => { amapPromise = null; throw error; });
   return amapPromise;
 }
 

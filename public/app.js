@@ -246,6 +246,15 @@ function drawMileageChart(data) {
   });
 }
 
+function amapStatus(cfg) {
+  if (cfg.amapKeyConfigured) return '高德 Web 端 Key 和安全密钥已配置。使用官方地图时，安全密钥由服务端代理添加。';
+  const missing = [];
+  if (!cfg.amapKeyPresent) missing.push('AMAP_KEY');
+  if (!cfg.amapSecurityConfigured) missing.push('AMAP_SECURITY_CODE');
+  if (!missing.length) return 'Key 和安全密钥不能相同，请检查两项配置。当前使用免 Key 瓦片。';
+  return '待配置 ' + missing.join(' 和 ') + '。当前使用免 Key 瓦片。';
+}
+
 async function loadViews() {
   const [views, s, cfg] = await Promise.all([api('/api/views'), api('/api/auth/status'), api('/api/config')]);
   state.views = views; state.cursor = s.cursor; state.bound = s.bound; state.auth = s; state.config = cfg;
@@ -1055,12 +1064,12 @@ async function render() {
           ${chipBtn('provider', 'tiles', '免 Key 高德瓦片', state.config.mapProvider !== 'amap')}
           ${chipBtn('provider', 'amap', '高德官方 JS API', state.config.mapProvider === 'amap')}
         </div>
-        ${state.config.mapProvider === 'amap' ? `<p class="note">${state.config.amapKeyConfigured ? '高德 Key 已配置，引擎切换后重建地图。' : '未配置 AMAP_KEY Secret，将回退免 Key 高德瓦片。'}</p>` : ''}
+        <p class="note">${amapStatus(state.config)}</p>
         <div class="switch-row">
           <div class="switch-text"><b>轨迹回放</b><span>在地图上沿轨迹逐点回放选中行程（需高德官方 JS API）</span></div>
           ${switchBtn('replayToggle', state.config.replayEnabled, '轨迹回放')}
         </div>
-        <p class="note">高德 Key 与安全密钥仅存 Cloudflare Worker Secret（AMAP_KEY / AMAP_SECURITY_CODE），不入库。</p>
+        <p class="note">在 Cloudflare Worker 的「变量和机密」中填写两个 Secret，部署后刷新此页。浏览器使用 Web 端 Key，安全密钥仅供服务端使用。</p>
         <p id="mapMsg" class="err"></p>
       </div>
 
@@ -1110,7 +1119,7 @@ async function render() {
       $('#mapMsg').textContent = '';
       try {
         const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ mapEnabled: !state.config.mapEnabled }) });
-        state.config.mapEnabled = r.mapEnabled;
+        state.config = await api('/api/config');
         destroyMap();
         toast(r.mapEnabled ? '地图已开启' : '地图已关闭');
         await render();
@@ -1119,7 +1128,7 @@ async function render() {
     $('#replayToggle').onclick = async () => {
       $('#mapMsg').textContent = '';
       if (!state.config.amapKeyConfigured || state.config.mapProvider !== 'amap') {
-        $('#mapMsg').textContent = '需先配置高德 Key 并切换为「高德官方 JS API」引擎'; return;
+        $('#mapMsg').textContent = '请配置高德 Web 端 Key 和安全密钥，并切换至「高德官方 JS API」'; return;
       }
       try {
         const r = await api('/api/settings', { method: 'POST', body: JSON.stringify({ replayEnabled: !state.config.replayEnabled }) });
@@ -1132,7 +1141,7 @@ async function render() {
       const provider = b.dataset.provider;
       try {
         await api('/api/settings', { method: 'POST', body: JSON.stringify({ mapProvider: provider }) });
-        state.config.mapProvider = provider;
+        state.config = await api('/api/config');
         destroyMap();
         toast('地图引擎已切换');
         await render();
