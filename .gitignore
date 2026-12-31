@@ -5,6 +5,7 @@
 .dev.vars
 .wrangler/
 wrangler.local.toml
+wrangler.production.toml
 *.pem
 *.key
 *.p12

@@ -1,5 +1,7 @@
 name = "xiaomiev-cf"
 main = "src/index.js"
+workers_dev = true
+preview_urls = false
 compatibility_date = "2026-12-01"
 
 # 静态前端资产（Workers Static Assets 免费档）
